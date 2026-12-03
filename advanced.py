@@ -75,6 +75,8 @@ class AdvancedCollector:
         self.password = os.environ.get(
             "SSH_PASSWORD", ""
         )
+        self.key_file = os.environ.get("SSH_KEY_FILE", "")
+        self.key_passphrase = os.environ.get("SSH_KEY_PASSPHRASE") or None
 
         self.known_hosts_path = os.path.join(
             os.path.dirname(self.db_path),
@@ -569,11 +571,16 @@ class AdvancedCollector:
         are rejected rather than silently replacing the trusted key.
         """
 
-        if not self.password:
-
-            raise RuntimeError(
-                "SSH_PASSWORD is empty"
-            )
+        if self.key_file:
+            auth_options = {
+                "pkey": paramiko.RSAKey.from_private_key_file(
+                    self.key_file, password=self.key_passphrase
+                ),
+            }
+        elif self.password:
+            auth_options = {"password": self.password}
+        else:
+            raise RuntimeError("Set SSH_KEY_FILE or SSH_PASSWORD for SSH telemetry")
 
         client = paramiko.SSHClient()
 
@@ -595,19 +602,21 @@ class AdvancedCollector:
                 tofu_policy
             )
 
-        client.connect(
-            hostname=self.host,
-            port=self.port,
-            username=self.user,
-            password=self.password,
-
-            timeout=self.timeout,
-            banner_timeout=self.timeout,
-            auth_timeout=self.timeout,
-
-            look_for_keys=False,
-            allow_agent=False,
-        )
+        try:
+            client.connect(
+                hostname=self.host,
+                port=self.port,
+                username=self.user,
+                timeout=self.timeout,
+                banner_timeout=self.timeout,
+                auth_timeout=self.timeout,
+                look_for_keys=False,
+                allow_agent=False,
+                **auth_options,
+            )
+        except Exception:
+            client.close()
+            raise
 
         if (
             tofu_policy is not None

@@ -176,9 +176,27 @@ Default:
 
     empty
 
-Password used for SSH authentication.
+Password used for SSH authentication when `SSH_KEY_FILE` is unset.
 
 The password is not stored in the dashboard SQLite database and is not returned by the dashboard APIs.
+
+### SSH_KEY_FILE
+
+Default: empty.
+
+Path inside the container to the RSA private key, such as `/run/secrets/ont_id_rsa`.
+Mount the private key as a read-only file and authorize its matching public key
+on the ONT for `SSH_USER`. When `SSH_KEY_FILE` is set, the collector uses the
+configured key as its only authentication credential. It leaves the SSH agent
+and automatic key discovery disabled.
+
+### SSH_KEY_PASSPHRASE
+
+Default: empty.
+
+Passphrase for an encrypted private key. The collector uses it locally to unlock
+the file. Docker administrators can inspect environment variables, including
+this one.
 
 ### SSH Host Key Verification
 

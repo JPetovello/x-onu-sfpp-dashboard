@@ -283,6 +283,14 @@ The published Docker image is:
 
 ## Docker Installation
 
+On a standard rootful Docker host without user namespace remapping, prepare the
+`./data` bind mount before running either example below. The dashboard runs as
+UID 99 and GID 100 and needs write access to this directory to create its SQLite
+database.
+
+    mkdir -p ./data
+    sudo chown 99:100 ./data
+
 Basic installation without SSH telemetry:
 
     docker run -d \
@@ -321,6 +329,17 @@ To enable advanced monitoring, provide SSH connection details for the ONT:
       -e SSH_COMMAND_TIMEOUT="30" \
       -v ./data:/data \
       ghcr.io/jpetovello/x-onu-sfpp-dashboard:latest
+
+To use SSH public-key authentication with an RSA key, authorize its public key
+for `SSH_USER` on the ONT. Replace the `SSH_PASSWORD` line in the command above
+with these options, using the absolute path to the private key on the Docker
+host:
+
+    --mount type=bind,src=/absolute/path/to/id_rsa,dst=/run/secrets/ont_id_rsa,readonly \
+    -e SSH_KEY_FILE=/run/secrets/ont_id_rsa \
+
+Use a dedicated ONT key and make the mounted file readable to the container's
+UID 99 (GID 100). For an encrypted key, set `SSH_KEY_PASSPHRASE` as well.
 
 SSH telemetry is collected independently from the core JSON metrics collector.
 
@@ -372,8 +391,8 @@ the relevant migration and permissions requirements.
 See the [Upgrade and Rollback Guide](docs/upgrading.md)
 for detailed instructions.
 
-For the v3.9.1 interface maintenance update, see the
-[v3.9.1 Release Notes](docs/v3.9.1-release-notes.md).
+For optional RSA authentication for ONT telemetry, see the
+[v3.10.0 Release Notes](docs/v3.10.0-release-notes.md).
 
 ## Web Interface
 
@@ -425,6 +444,11 @@ Recommended configuration:
     Default Appdata Path: /mnt/user/appdata/x-onu-dashboard
 
 Advanced SSH telemetry is optional and can be enabled from the container settings.
+
+For RSA key authentication, add a read-only Path mapping from the private key
+file on the Unraid host to `/run/secrets/ont_id_rsa` in the container. Add a
+Variable named `SSH_KEY_FILE` with that container path as its value. The key
+file must be readable by the dashboard's UID 99.
 
 Alert configuration and notification provider settings are managed from within the dashboard.
 

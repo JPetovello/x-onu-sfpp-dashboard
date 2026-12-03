@@ -34,6 +34,18 @@ HTTP Basic authentication is supported on the local network, but passwords are t
 
 Do not expose the dashboard directly to the public Internet.
 
+## v3.10.0 — RSA authentication for ONT telemetry
+
+Existing password-based ONT SSH configurations continue to work as configured.
+To use a dedicated RSA key, authorize its public key on the ONT, mount the
+private key read-only, and set `SSH_KEY_FILE` to the container path. The
+dashboard uses the configured key as its sole credential when this variable
+is set. Set `SSH_KEY_PASSPHRASE` if the private key is encrypted.
+
+Keep the persistent `/data` mapping to retain history, settings, and the
+dashboard's saved ONT host key. See the [v3.10.0 Release
+Notes](v3.10.0-release-notes.md) for configuration and validation details.
+
 ## v3.9.1 — Interface and Accessibility Maintenance
 
 v3.9.1 updates the dashboard's visual presentation and accessibility.
