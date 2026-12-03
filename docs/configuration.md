@@ -192,7 +192,9 @@ Default: empty.
 Available in v3.10.0 and later. Set this to the path inside the container,
 such as `/run/secrets/ont_id_rsa`. Mount the private key as a read-only file
 readable by UID 99 and authorize its matching public key on the ONT for
-`SSH_USER`. A configured key is the sole authentication credential. An
+`SSH_USER`. In Unraid, enter the host file in **SSH RSA Private Key File
+(On Unraid)** and its container path in **SSH RSA Key Path (Inside
+Container)**. A configured key is the sole authentication credential. An
 unreadable key, incorrect passphrase, or rejected key stops the SSH connection.
 The SSH agent and automatic key discovery stay disabled.
 

@@ -6,9 +6,8 @@ telemetry alone or keep using an ONT SSH password for advanced telemetry.
 
 The commands that add the public key are for the **root account on compatible
 8311 community firmware**. The key location and live RSA telemetry were tested
-with 8311 v2.8.3. For other
-firmware or a different SSH account, use the firmware's own instructions for
-adding a public key. [8311 firmware authentication reference](https://github.com/djGrrr/8311-was-110-firmware-builder#authentication)
+with 8311 v2.8.3. For other firmware or a different SSH account, follow the
+firmware's public-key instructions. [8311 firmware authentication reference](https://github.com/djGrrr/8311-was-110-firmware-builder#authentication)
 
 ## 1. Verify password access first
 
@@ -56,8 +55,10 @@ overwritten.
 ```
 
 `id_rsa.pub` is the **public key** you add to the ONT. `id_rsa` is the
-**private key**. It stays on Unraid and is the file you mount into the container.
-Keep the key directory and any backup that includes it private.
+**private key**. It stays in the example Appdata directory on the Unraid host.
+Unraid saves the template on the boot flash drive. The template contains the
+mount paths, while the private key stays on the Appdata share. Keep the key
+directory and any backup that includes it private.
 
 ## 3. Authorize the public key on the ONT
 
@@ -113,13 +114,19 @@ change the ONT SSH address, port, or username.
 
 | Unraid field | Value |
 | --- | --- |
-| **SSH RSA Private Key File** | `/mnt/user/appdata/x-onu-dashboard-ssh/id_rsa` on Unraid. The template mounts it read-only. |
-| **SSH RSA Key Container Path** | `/run/secrets/ont_id_rsa` |
+| **SSH RSA Private Key File (On Unraid)** | `/mnt/user/appdata/x-onu-dashboard-ssh/id_rsa`. This is the actual file on the Unraid host. |
+| **SSH RSA Key Path (Inside Container)** | `/run/secrets/ont_id_rsa`. This tells the dashboard where to read the mounted file. |
 | **SSH RSA Key Passphrase** | The key passphrase from step 2. Docker administrators can inspect this variable. |
 
-Leave **Enable Advanced SSH Telemetry** set to `true`, clear **SSH Password**,
-and apply the settings. Open **Advanced** and confirm that the telemetry
-timestamp advances.
+Unraid shows **Container Path: `/run/secrets/ont_id_rsa`** under the first
+field because that is the destination of the read-only mount. Type the
+**host** path into the first field and that same **container** destination
+into the second field. Older saved templates label these fields **SSH RSA
+Private Key File** and **SSH RSA Key Container Path**. Their values are the same.
+
+Leave **Enable Advanced SSH Telemetry** set to `true`. Under **Show more
+settings…**, clear **SSH Password**, then apply the settings. Keep **Dashboard
+Password** for signing in to the dashboard.
 
 ### If your saved Unraid template has no RSA fields
 
@@ -131,6 +138,48 @@ once in **Edit** using **Add another Path, Port, Variable, Label or Device**:
 | Path | **Host Path** `/mnt/user/appdata/x-onu-dashboard-ssh/id_rsa`, **Container Path** `/run/secrets/ont_id_rsa`, **Access Mode** **Read Only** |
 | Variable | **Key** `SSH_KEY_FILE`, **Value** `/run/secrets/ont_id_rsa` |
 | Variable | **Key** `SSH_KEY_PASSPHRASE`, **Value** the key passphrase from step 2 |
+
+## 6. Verify RSA telemetry
+
+After Unraid recreates the container, open **Advanced** and check that it shows
+live ONT data. For a definitive check, run the block below in the Unraid
+terminal. If you renamed the container, update the first line. It verifies
+that the container can read the mounted key, has an empty ONT SSH password,
+and has written at least one advanced SSH sample since it started.
+
+```bash
+container=X-ONU-SFPP-Dashboard
+started=$(docker inspect -f '{{.State.StartedAt}}' "$container") &&
+docker exec -i "$container" python - "$started" <<'PY'
+import os
+import sqlite3
+import sys
+from datetime import datetime
+from pathlib import Path
+
+key = os.environ.get("SSH_KEY_FILE")
+if key != "/run/secrets/ont_id_rsa" or os.environ.get("SSH_PASSWORD"):
+    raise SystemExit("FAIL: Expected the RSA key path and an empty SSH password.")
+try:
+    with open(key, "rb") as private_key:
+        if not private_key.read(1):
+            raise SystemExit("FAIL: The mounted private key is empty.")
+except OSError:
+    raise SystemExit("FAIL: The dashboard cannot read the mounted private key.")
+
+started = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).isoformat()
+database = Path(os.environ.get("DATA_DIR", "/data"), "metrics.db").resolve()
+with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+    latest = db.execute(
+        "SELECT MAX(ts) FROM advanced_samples WHERE ts >= ?", (started,)
+    ).fetchone()[0]
+
+if not latest:
+    raise SystemExit("WAIT: No SSH sample since this container started. Retry in about 30 seconds.")
+print("PASS: RSA-only configuration saved fresh SSH telemetry.")
+print("Latest SSH sample (UTC):", latest)
+PY
+```
 
 If **Advanced** fails, check the key paths, file permissions, and passphrase in
 the container settings. To restore password authentication, clear or remove

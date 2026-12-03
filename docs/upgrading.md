@@ -51,8 +51,10 @@ is set. Set `SSH_KEY_PASSPHRASE` if the private key is encrypted.
 
 Keep the persistent `/data` mapping to retain history, settings, and the
 dashboard's saved ONT host key. Confirm the image update first, then enable RSA
-as a separate settings change. See the [v3.10.0 release
-notes](v3.10.0-release-notes.md) for configuration and validation details.
+as a separate settings change. Existing saved Unraid templates can retain
+older field labels or omit the optional RSA fields. Follow the [Unraid RSA
+walkthrough](ont-rsa-setup.md#5-switch-the-dashboard-to-the-key) for either
+form, or see the [v3.10.0 release notes](v3.10.0-release-notes.md).
 
 ## v3.9.1 — Interface and Accessibility Maintenance
 
