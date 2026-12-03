@@ -451,7 +451,9 @@ Recommended configuration:
     Container Data Path:  /data
     Default Appdata Path: /mnt/user/appdata/x-onu-dashboard
 
-Advanced SSH telemetry is optional and can be enabled from the container settings.
+Advanced SSH telemetry is optional and can be enabled from the container
+settings. If you're creating your first key, follow the [step-by-step Unraid
+RSA walkthrough](docs/ont-rsa-setup.md).
 
 To enable RSA key authentication in v3.10.0 or later, first authorize the
 public key on the ONT for `SSH_USER`. Then edit the dashboard container in

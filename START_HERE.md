@@ -38,8 +38,9 @@ the ONT. Choose password authentication or a dedicated ONT RSA key.
   read-only and set `SSH_KEY_FILE` to the **container path**, for example
   `/run/secrets/ont_id_rsa`. Ensure UID 99 can read the file. Use
   `SSH_KEY_PASSPHRASE` for an encrypted key. This setting is available in v3.10.0
-  and later. See the [Docker example](README.md#advanced-ssh-telemetry) or
-  [Unraid instructions](README.md#unraid-1).
+  and later. The [Unraid walkthrough](docs/ont-rsa-setup.md) starts with key
+  creation and walks through the first telemetry check. For Docker CLI, see
+  the [Docker example](README.md#advanced-ssh-telemetry).
 
 After applying the settings, open **Advanced** and confirm that current SSH
 telemetry appears. Preserve `/data/ssh_known_hosts` across updates. If the ONT

@@ -140,7 +140,8 @@ the apparent client address. Existing valid sessions continue to work.
 
 The collector logs in to the ONT. Configure either a password or a dedicated
 RSA key for that device. See [Start here](../START_HERE.md#add-optional-advanced-telemetry)
-for the setup order and first-run check.
+for the setup order and first-run check, or use the [Unraid RSA walkthrough](ont-rsa-setup.md)
+to create and authorize a key from scratch.
 
 ### SSH_ENABLED
 
