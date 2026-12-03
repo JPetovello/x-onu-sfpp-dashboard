@@ -57,7 +57,8 @@ verification, recovery, and removal instructions.
 X-ONU-SFPP Dashboard has one networking requirement: the Docker/container host
 must be able to reach the ONT management IP.
 
-If that connectivity is already stable, no gateway helper is needed.
+If that connectivity is already stable, continue with the [dashboard
+first-run guide](../START_HERE.md).
 
 ## Standalone use without X-ONU-SFPP Dashboard
 

@@ -8,21 +8,28 @@ Existing core and advanced telemetry history is preserved. Existing installation
 
 After upgrading, review **Alert Settings** before enabling external notifications so the configured thresholds and severities are appropriate for your ONT and environment.
 
+## Before you update
+
+1. Record the running image version and preserve the container settings. Keep
+   the same `/data` mapping, network, ports, and authentication settings.
+2. Verify a consistent backup of `/data/metrics.db`. Preserve the rest of
+   the persistent directory, including `ssh_known_hosts` when present.
+3. Once the target image is available, update the dashboard through Unraid's
+   **Docker** tab or your existing Docker deployment method.
+4. Verify the web interface and core telemetry. If you already use SSH
+   telemetry, confirm **Advanced** is collecting data as well.
+
+If you need to roll back v3.10.0, select the previous image and restore the
+previous container settings. If you enabled RSA, restore the former SSH
+credential configuration too. Keep the current database unless a recovery
+requires the verified backup. Restoring an older database loses newer samples
+and events.
+
 ## Phase 2 Upgrade and Rollback
 
 Before applying a Phase 2 image update, create and verify a consistent SQLite backup of the existing persistent `/data/metrics.db`. Preserve the original container configuration and original image reference.
 
 Phase 2 introduces alert configuration schema version 4 and independent thermal alerts. Existing telemetry and alert-history records are intended to remain intact. Restoring an older image after saving version 4 settings may require restoring a compatible pre-upgrade database backup. Restoring a database backup can discard samples and events collected after that backup was created.
-
-The existing release process is:
-
-1. Review and commit the approved source changes.
-2. Merge the approved release into `main`.
-3. Push an approved `v*` release tag.
-4. Allow GitHub Actions to publish the versioned image and `latest` to GHCR.
-5. Confirm successful publishing before selecting **Update All** in Unraid.
-
-A push to `main` alone does not guarantee that the `latest` tag changes. Production is updated only when the operator chooses to apply the new image in Unraid.
 
 Dashboard authentication requires separately configuring `DASHBOARD_AUTH_USERNAME` and `DASHBOARD_AUTH_PASSWORD` in the Unraid container settings. A Docker image update alone does not add these variables.
 
@@ -43,8 +50,9 @@ dashboard uses the configured key as its sole credential when this variable
 is set. Set `SSH_KEY_PASSPHRASE` if the private key is encrypted.
 
 Keep the persistent `/data` mapping to retain history, settings, and the
-dashboard's saved ONT host key. See the [v3.10.0 Release
-Notes](v3.10.0-release-notes.md) for configuration and validation details.
+dashboard's saved ONT host key. Confirm the image update first, then enable RSA
+as a separate settings change. See the [v3.10.0 release
+notes](v3.10.0-release-notes.md) for configuration and validation details.
 
 ## v3.9.1 — Interface and Accessibility Maintenance
 

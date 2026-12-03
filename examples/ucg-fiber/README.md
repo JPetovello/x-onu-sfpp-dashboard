@@ -20,8 +20,9 @@
 
 ## What problem do these scripts solve?
 
-The X-ONU-SFPP Dashboard only requires that the machine running it can reach the
-ONT management interface. The dashboard itself does not require these scripts.
+If the dashboard host already reaches the ONT management interface, use the
+[dashboard first-run guide](../../START_HERE.md). This example covers adding
+persistent management access through the UCG Fiber when that path is needed.
 
 These scripts also do **not** require X-ONU-SFPP Dashboard. They may be used as
 a standalone UCG Fiber helper to preserve direct access to an ONT web interface,

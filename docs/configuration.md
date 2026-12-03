@@ -138,6 +138,10 @@ the apparent client address. Existing valid sessions continue to work.
 
 ## Advanced SSH telemetry
 
+The collector logs in to the ONT. Configure either a password or a dedicated
+RSA key for that device. See [Start here](../START_HERE.md#add-optional-advanced-telemetry)
+for the setup order and first-run check.
+
 ### SSH_ENABLED
 
 Default:
@@ -184,19 +188,19 @@ The password is not stored in the dashboard SQLite database and is not returned 
 
 Default: empty.
 
-Path inside the container to the RSA private key, such as `/run/secrets/ont_id_rsa`.
-Mount the private key as a read-only file and authorize its matching public key
-on the ONT for `SSH_USER`. When `SSH_KEY_FILE` is set, the collector uses the
-configured key as its only authentication credential. It leaves the SSH agent
-and automatic key discovery disabled.
+Available in v3.10.0 and later. Set this to the path inside the container,
+such as `/run/secrets/ont_id_rsa`. Mount the private key as a read-only file
+readable by UID 99 and authorize its matching public key on the ONT for
+`SSH_USER`. A configured key is the sole authentication credential. An
+unreadable key, incorrect passphrase, or rejected key stops the SSH connection.
+The SSH agent and automatic key discovery stay disabled.
 
 ### SSH_KEY_PASSPHRASE
 
 Default: empty.
 
-Passphrase for an encrypted private key. The collector uses it locally to unlock
-the file. Docker administrators can inspect environment variables, including
-this one.
+Passphrase for an encrypted RSA private key. The collector uses it to unlock
+the file locally. Docker administrators can inspect this environment variable.
 
 ### SSH Host Key Verification
 
@@ -209,6 +213,9 @@ After the first successful SSH authentication, the dashboard stores the ONT host
 Future SSH connections require the ONT to present the same host key. If the host key changes, advanced SSH telemetry rejects the connection instead of automatically trusting the new key.
 
 Because the initial connection uses TOFU, the first host key is not independently authenticated. The persistent `/data` directory must be preserved across container updates to retain host key verification.
+
+If the host key changes after a deliberate firmware or device change, verify
+the replacement host key separately before updating the saved entry.
 
 ### SSH_POLL_SECONDS
 

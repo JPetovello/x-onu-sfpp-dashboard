@@ -2,7 +2,8 @@
 
 This document describes the internal architecture and development workflow for X-ONU-SFPP Dashboard.
 
-For installation, configuration, supported features, alert settings, notification providers, normal operation, and user-facing UCG Fiber helper instructions, see [README.md](README.md).
+For installation and first-run checks, see [Start here](START_HERE.md). The
+[README](README.md) covers features, normal operation, and optional helpers.
 
 ## Architecture Overview
 
@@ -114,6 +115,12 @@ Implements optional SSH-based advanced telemetry collection.
 - Running fixed, on-demand diagnostic profiles for troubleshooting
 
 Advanced background collection runs independently from core JSON telemetry.
+
+`SSH_KEY_FILE` selects a mounted RSA key as the sole ONT credential. With an
+empty key setting, the collector uses `SSH_PASSWORD`. Paramiko loads the key
+locally and uses `SSH_KEY_PASSPHRASE` to unlock an encrypted file. SSH agent
+use and automatic key discovery are disabled. `tests/test_ssh_auth.py`
+covers password mode, key mode, and the failure path for a configured key.
 
 Diagnostics are deliberately separate from the background collection loop. A diagnostic request opens its own SSH connection, executes only a fixed server-side profile, returns the resulting sections to the requester, and closes the connection.
 
@@ -666,6 +673,8 @@ docker build -t x-onu-dashboard .
 Run the locally built image with a separate development data directory:
 
 ```bash
+mkdir -p ./data-dev
+sudo chown 99:100 ./data-dev
 docker run -d \
   --name x-onu-dashboard-dev \
   --restart unless-stopped \
@@ -674,11 +683,30 @@ docker run -d \
   x-onu-dashboard
 ```
 
+The ownership example applies to rootful Docker without user namespace
+remapping. Use the mapped host UID and GID if your runtime remaps users.
+
 Using a separate container name, host port, and data directory helps prevent development work from modifying a production installation.
 
 Adjust ONT, TLS, authentication, and SSH environment variables as required for the development environment.
 
 Do not reuse a production `/data` directory for development testing.
+
+## Publishing a release
+
+1. Review the installation, upgrade, and release documentation with the source.
+2. Push the reviewed candidate to `main`. Wait for **Verify and Publish Docker
+   Image** to pass its regression and security checks and build `linux/amd64`
+   and `linux/arm64`. The `main` run publishes a commit-tagged candidate image.
+3. Verify the candidate on supported hardware when the change affects ONT
+   behaviour. Use an isolated container and data directory for this check.
+4. Once approved, tag the verified commit with a stable `v*` tag. Wait for the
+   tag run to complete and confirm that both the versioned GHCR tag and
+   `latest` point to the release. The existing Unraid template consumes
+   `ghcr.io/jpetovello/x-onu-sfpp-dashboard:latest`.
+5. Update the [Unraid listing's release
+   notes](https://github.com/JPetovello/unraid-templates/blob/main/templates/x-onu-sfpp-dashboard.xml)
+   alongside the stable release.
 
 ## Development Workflow
 
@@ -809,3 +837,8 @@ wheel availability for every published architecture.
 The Docker base image and GitHub Actions are deliberately pinned to
 immutable digests or commit SHAs. Updating those pins must be an explicit,
 reviewed maintenance change rather than a floating-tag update.
+
+The base image digest fixes the packages bundled in the image. `apk` resolves
+the Dockerfile's additional package pins against the current Alpine indexes.
+When updating an Alpine pin, verify it on both published architectures and
+run the image vulnerability scan.

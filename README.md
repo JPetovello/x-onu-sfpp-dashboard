@@ -14,12 +14,15 @@ Alert, notification, and retention settings remain on the separate **Alerts & No
 
 ## Quick Start (TL;DR)
 
-**Prerequisite:** An X-ONU-SFPP or compatible ONT running 8311 community firmware. Your Docker or Unraid host must be able to reach the ONT management IP.
+See [Start here](START_HERE.md) for first-run checks, optional SSH setup, and
+instructions for an existing installation. Your Docker or Unraid host must
+be able to reach the management IP of an ONT running compatible 8311 firmware.
 
 ### Unraid
 
 1. In **Apps**, find and install **X-ONU-SFPP Dashboard** using the [Unraid template](https://github.com/JPetovello/unraid-templates/blob/main/templates/x-onu-sfpp-dashboard.xml).
-2. Verify the **ONT Metrics URL** and persistent **Appdata** mapping.
+2. Verify the **ONT Metrics URL** and persistent **Appdata** mapping. Leave
+   **Enable Advanced SSH Telemetry** off for the first core telemetry check.
 3. Click **Apply**, then open `http://YOUR-UNRAID-IP:8766` (or your configured host port).
 
 ### Docker
@@ -309,7 +312,9 @@ The dashboard will then be available on port 8766 of the Docker host.
 
 ## Advanced SSH Telemetry
 
-To enable advanced monitoring, provide SSH connection details for the ONT:
+Enable `SSH_ENABLED` and use the ONT's SSH address and username. The Docker
+example uses password authentication. For RSA authentication, use the key
+options below.
 
     docker run -d \
       --name x-onu-dashboard \
@@ -338,8 +343,10 @@ host:
     --mount type=bind,src=/absolute/path/to/id_rsa,dst=/run/secrets/ont_id_rsa,readonly \
     -e SSH_KEY_FILE=/run/secrets/ont_id_rsa \
 
-Use a dedicated ONT key and make the mounted file readable to the container's
-UID 99 (GID 100). For an encrypted key, set `SSH_KEY_PASSPHRASE` as well.
+RSA authentication is available in v3.10.0 and later. Use a dedicated ONT key,
+restrict its file permissions, and give the container's UID 99 read access.
+For an encrypted key, set `SSH_KEY_PASSPHRASE` as well. When `SSH_KEY_FILE` is
+set, the dashboard uses that key as its sole authentication credential.
 
 SSH telemetry is collected independently from the core JSON metrics collector.
 
@@ -347,7 +354,8 @@ A failed SSH login or unavailable SSH service does not make the ONT appear offli
 
 ## Security Note
 
-`SSH_PASSWORD` is supplied to the container as a Docker environment variable.
+`SSH_PASSWORD` and `SSH_KEY_PASSPHRASE` are supplied as Docker environment
+variables. The private key itself is mounted as a file.
 
 Docker environment variables can be inspected by users with access to Docker or the Unraid host. Masking the password field in the Unraid interface only hides it visually; it does not provide secret storage.
 
@@ -445,10 +453,17 @@ Recommended configuration:
 
 Advanced SSH telemetry is optional and can be enabled from the container settings.
 
-For RSA key authentication, add a read-only Path mapping from the private key
-file on the Unraid host to `/run/secrets/ont_id_rsa` in the container. Add a
-Variable named `SSH_KEY_FILE` with that container path as its value. The key
-file must be readable by the dashboard's UID 99.
+To enable RSA key authentication in v3.10.0 or later, first authorize the
+public key on the ONT for `SSH_USER`. Then edit the dashboard container in
+Unraid:
+
+1. Add a **Path** mapping. Set the host path to the dedicated ONT private key
+   file and the container path to `/run/secrets/ont_id_rsa`. Set the access mode
+   to **Read Only**. The dashboard's UID 99 needs read access to the file.
+2. Add a **Variable** with key `SSH_KEY_FILE` and value
+   `/run/secrets/ont_id_rsa`. For an encrypted key, add `SSH_KEY_PASSPHRASE`.
+3. Enable **Advanced SSH Telemetry**, clear **SSH Password**, and apply the
+   settings. Open **Advanced** and confirm SSH telemetry is updating.
 
 Alert configuration and notification provider settings are managed from within the dashboard.
 
