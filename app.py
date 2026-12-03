@@ -16,6 +16,7 @@ from flask import Flask, Response, jsonify, render_template, request
 from advanced import AdvancedCollector
 from retention import RetentionManager
 from browser_auth import BrowserAuth
+from telemetry_history import history_rows
 
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
@@ -177,13 +178,13 @@ def require_dashboard_auth():
         and (auth.type or "").lower() == "basic"
     ):
         username_ok = hmac.compare_digest(
-            auth.username or "",
-            DASHBOARD_AUTH_USERNAME,
+            (auth.username or "").encode("utf-8"),
+            DASHBOARD_AUTH_USERNAME.encode("utf-8"),
         )
 
         password_ok = hmac.compare_digest(
-            auth.password or "",
-            DASHBOARD_AUTH_PASSWORD,
+            (auth.password or "").encode("utf-8"),
+            DASHBOARD_AUTH_PASSWORD.encode("utf-8"),
         )
 
     if username_ok & password_ok:
@@ -412,11 +413,6 @@ def save_sample(metrics, ts):
 
 
 
-def cleanup_old_samples():
-    retention_manager.cleanup()
-
-
-
 def fetch_metrics():
     request_args = {
         "verify": ONT_TLS_VERIFY,
@@ -459,12 +455,7 @@ def collector_loop():
     Core collection runs independently of optional SSH telemetry. Collection
     failures update only core reachability state, while alert-processing or
     persistence failures are contained so the polling loop keeps running.
-
-    Retention cleanup is triggered periodically from this loop rather than on
-    every sample.
     """
-
-    cleanup_counter = 0
 
     while True:
 
@@ -518,22 +509,6 @@ def collector_loop():
                     "Core sample processing failed: "
                     f"{type(exc).__name__}: {exc}"
                 )
-
-        cleanup_counter += 1
-
-        if cleanup_counter >= max(
-            1,
-            int(3600 / POLL_SECONDS)
-        ):
-            try:
-                cleanup_old_samples()
-            except Exception as exc:
-                print(
-                    "Retention cleanup failed: "
-                    f"{type(exc).__name__}: {exc}"
-                )
-
-            cleanup_counter = 0
 
         time.sleep(POLL_SECONDS)
 
@@ -669,66 +644,16 @@ def api_history():
         - delta
     ).isoformat()
 
-    max_points = 900
-
     with closing(db_connect()) as con, con:
-
-        row_count = con.execute(
-            """
-            SELECT COUNT(*)
-            FROM samples
-            WHERE ts >= ?
-            """,
-            (cutoff,),
-        ).fetchone()[0]
-
-        step = max(
-            1,
-            row_count // max_points
+        rows = history_rows(
+            con,
+            "samples",
+            ("ts", *METRIC_COLUMNS),
+            ("rx_power_dBm", "tx_power_dBm", "optic_tempC", "cpu1_tempC", "cpu2_tempC"),
+            cutoff,
         )
 
-        rows = con.execute("""
-            SELECT
-                ts,
-                cpu1_tempC,
-                cpu2_tempC,
-                module_voltage,
-                optic_tempC,
-                ploam_state,
-                rx_power_dBm,
-                tx_bias_mA,
-                tx_power_dBm
-            FROM (
-                SELECT
-                    rowid AS sample_rowid,
-                    ts,
-                    cpu1_tempC,
-                    cpu2_tempC,
-                    module_voltage,
-                    optic_tempC,
-                    ploam_state,
-                    rx_power_dBm,
-                    tx_bias_mA,
-                    tx_power_dBm,
-                    ROW_NUMBER() OVER (
-                        ORDER BY ts ASC, rowid ASC
-                    ) AS sample_number
-                FROM samples
-                WHERE ts >= ?
-            )
-            WHERE ((sample_number - 1) % ?) = 0
-            ORDER BY sample_number ASC
-        """, (
-            cutoff,
-            step,
-        )).fetchall()
-
-    return jsonify(
-        json_safe_telemetry([
-            dict(r)
-            for r in rows
-        ])
-    )
+    return jsonify(json_safe_telemetry(rows))
 
 
 
@@ -1113,6 +1038,12 @@ advanced_collector = AdvancedCollector(
     DB_PATH,
     RETENTION_DAYS,
 )
+
+threading.Thread(
+    target=retention_manager.cleanup_loop,
+    name="retention-cleanup",
+    daemon=True,
+).start()
 
 # The advanced collector owns the shared AlertManager used by both telemetry
 # paths. Core telemetry remains independently collected; only alert evaluation

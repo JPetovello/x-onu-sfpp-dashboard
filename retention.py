@@ -2,6 +2,7 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from threading import Event
 
 
 TELEMETRY_RETENTION_OPTIONS = {
@@ -19,6 +20,9 @@ ALERT_RETENTION_OPTIONS = {
     180,
     365,
 }
+
+CLEANUP_INTERVAL_SECONDS = 3600
+CLEANUP_RETRY_SECONDS = 60
 
 
 class RetentionManager:
@@ -42,6 +46,7 @@ class RetentionManager:
             int(legacy_telemetry_days),
         )
         self.new_install = bool(new_install)
+        self._cleanup_requested = Event()
 
         self._init_db()
 
@@ -108,14 +113,13 @@ class RetentionManager:
                 )
 
     def get_config(self):
-        with closing(self._connect_db()) as con, con:
-            row = con.execute(
-                """
-                SELECT config_json
-                FROM retention_config
-                WHERE id = 1
-                """
-            ).fetchone()
+        with closing(self._connect_db()) as con:
+            return self._read_config(con)
+
+    def _read_config(self, con):
+        row = con.execute(
+            "SELECT config_json FROM retention_config WHERE id = 1"
+        ).fetchone()
 
         if row is None:
             return self._default_config()
@@ -233,57 +237,30 @@ class RetentionManager:
                 "a JSON object"
             )
 
-        current = self.get_config()
-
-        telemetry_value = (
-            config["telemetry_days"]
-            if "telemetry_days" in config
-            else current["telemetry_days"]
-        )
-
-        current_telemetry_days = current[
-            "telemetry_days"
-        ]
-
-        if (
-            telemetry_value
-            == current_telemetry_days
-            and isinstance(
-                current_telemetry_days,
-                int,
-            )
-            and not isinstance(
-                current_telemetry_days,
-                bool,
-            )
-            and current_telemetry_days > 0
-        ):
-            telemetry_days = (
-                current_telemetry_days
-            )
-        else:
-            telemetry_days = self._validate_days(
-                telemetry_value,
-                TELEMETRY_RETENTION_OPTIONS,
-                "telemetry_days",
-            )
-
-        alert_days = self._validate_days(
-            (
-                config["alert_days"]
-                if "alert_days" in config
-                else current["alert_days"]
-            ),
-            ALERT_RETENTION_OPTIONS,
-            "alert_days",
-        )
-
-        saved = {
-            "telemetry_days": telemetry_days,
-            "alert_days": alert_days,
-        }
-
         with closing(self._connect_db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            current = self._read_config(con)
+            current_telemetry_days = current["telemetry_days"]
+            telemetry_value = config.get("telemetry_days", current_telemetry_days)
+
+            # A legacy period can remain in effect until the user changes it.
+            if (
+                type(current_telemetry_days) is int
+                and telemetry_value == current_telemetry_days
+            ):
+                telemetry_days = current_telemetry_days
+            else:
+                telemetry_days = self._validate_days(
+                    telemetry_value, TELEMETRY_RETENTION_OPTIONS, "telemetry_days"
+                )
+
+            alert_days = self._validate_days(
+                config.get("alert_days", current["alert_days"]),
+                ALERT_RETENTION_OPTIONS,
+                "alert_days",
+            )
+
+            saved = {"telemetry_days": telemetry_days, "alert_days": alert_days}
             con.execute(
                 """
                 INSERT INTO retention_config (
@@ -299,19 +276,27 @@ class RetentionManager:
                 ),
             )
 
+        if saved != current:
+            self._cleanup_requested.set()
+
         return saved
+
+    def cleanup_loop(self):
+        """Run cleanup at startup, after policy changes, and on a timer."""
+        delay = 0
+        while True:
+            self._cleanup_requested.wait(delay)
+            self._cleanup_requested.clear()
+            try:
+                self.cleanup()
+            except Exception as exc:
+                print(f"Retention cleanup failed: {type(exc).__name__}: {exc}")
+                delay = CLEANUP_RETRY_SECONDS
+            else:
+                delay = CLEANUP_INTERVAL_SECONDS
 
     def cleanup(self):
         """Delete telemetry and alert events older than configured cutoffs."""
-
-        config = self.get_config()
-        now = datetime.now(timezone.utc)
-
-        telemetry_days = config[
-            "telemetry_days"
-        ]
-
-        alert_days = config["alert_days"]
 
         deleted = {
             "samples": 0,
@@ -320,6 +305,13 @@ class RetentionManager:
         }
 
         with closing(self._connect_db()) as con, con:
+            # Keep the policy read and the deletes in one write transaction.
+            con.execute("BEGIN IMMEDIATE")
+            config = self._read_config(con)
+            now = datetime.now(timezone.utc)
+            telemetry_days = config["telemetry_days"]
+            alert_days = config["alert_days"]
+
             if telemetry_days is not None:
                 cutoff = (
                     now

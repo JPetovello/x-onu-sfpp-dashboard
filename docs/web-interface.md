@@ -8,7 +8,7 @@ The dashboard provides five primary telemetry and administration pages:
 - **Alerts & Notifications** (`/alerts-settings`) — thresholds, notification providers, and retention settings.
 - **Alert History** (`/alert-history`) — recorded events and pagination.
 
-The interface uses self-hosted HTML, CSS, and JavaScript. Historical charts retain their time-range controls, including the 60-minute view.
+The interface uses self-hosted HTML, CSS, and JavaScript. Historical charts retain their time-range controls, including the 60-minute view. Dense history keeps the highest and lowest readings for each chart metric within time buckets so brief changes remain visible.
 
 
 ## Optional Browser Authentication

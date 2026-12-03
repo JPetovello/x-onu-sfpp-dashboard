@@ -78,6 +78,33 @@ class DashboardAuthTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_non_ascii_credentials_are_compared_exactly(self):
+        with unittest.mock.patch.multiple(
+            dashboard_app,
+            DASHBOARD_AUTH_USERNAME="André",
+            DASHBOARD_AUTH_PASSWORD="café-🔒",
+        ):
+            for username, password, status in (
+                ("André", "café-🔒", 200),
+                ("Andre", "café-🔒", 401),
+                ("André", "cafe-🔒", 401),
+            ):
+                with self.subTest(status=status, username=username):
+                    response = self.client.get(
+                        "/", headers=self.basic_auth(username, password)
+                    )
+                    self.assertEqual(response.status_code, status)
+
+    def test_non_ascii_attempt_against_ascii_credentials_is_rejected(self):
+        with unittest.mock.patch.multiple(
+            dashboard_app,
+            DASHBOARD_AUTH_USERNAME="admin",
+            DASHBOARD_AUTH_PASSWORD="correct-secret",
+        ):
+            response = self.client.get("/", headers=self.basic_auth("admin", "café"))
+
+        self.assertEqual(response.status_code, 401)
+
     def test_configuration_write_requires_authentication(self):
         with unittest.mock.patch.multiple(
             dashboard_app,

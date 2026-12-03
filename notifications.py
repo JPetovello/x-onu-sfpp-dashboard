@@ -1166,11 +1166,6 @@ class NotificationManager:
                 "must be an object"
             )
 
-        with self.lock:
-            current = deepcopy(
-                NOTIFICATION_CONFIG
-            )
-
         incoming = deepcopy(
             config
         )
@@ -1197,64 +1192,37 @@ class NotificationManager:
             ),
         }
 
-        for provider, fields in (
-            secret_fields.items()
-        ):
-            settings = incoming.get(
-                provider
-            )
-
-            if not isinstance(
-                settings,
-                dict,
-            ):
-                continue
-
-            for field in fields:
-                configured_key = (
-                    f"{field}_configured"
-                )
-
-                was_configured = (
-                    settings.pop(
-                        configured_key,
-                        False,
-                    )
-                    is True
-                )
-
-                value = settings.get(
-                    field
-                )
-
-                if (
-                    was_configured
-                    and value == ""
-                ):
-                    settings[field] = (
-                        current[provider][field]
-                    )
-
-        validated = self.validate_config(
-            incoming
-        )
-
-        self._write_config_row(
-            validated
-        )
-
         with self.lock:
-            NOTIFICATION_CONFIG = deepcopy(
-                validated
-            )
+            for provider, fields in secret_fields.items():
+                settings = incoming.get(provider)
+                if not isinstance(settings, dict):
+                    continue
 
-            saved = deepcopy(
-                NOTIFICATION_CONFIG
-            )
+                current = NOTIFICATION_CONFIG[provider]
+                for field in fields:
+                    keep_saved = settings.pop(f"{field}_configured", False) is True
+                    if not keep_saved or settings.get(field) != "":
+                        continue
 
-        return self._public_config(
-            saved
-        )
+                    if provider in ("gotify", "ntfy") and current[field].strip():
+                        server_url = settings.get("server_url")
+                        if (
+                            isinstance(server_url, str)
+                            and server_url.strip().rstrip("/")
+                            != current["server_url"].strip().rstrip("/")
+                        ):
+                            raise ValueError(
+                                f"{provider}.token: Enter a token for the new server "
+                                "URL or explicitly clear the saved token."
+                            )
+
+                    settings[field] = current[field]
+
+            validated = self.validate_config(incoming)
+            self._write_config_row(validated)
+            NOTIFICATION_CONFIG = validated
+
+        return self._public_config(validated)
 
 
     def _send_discord(

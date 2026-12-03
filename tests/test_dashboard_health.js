@@ -149,3 +149,60 @@ for (const value of [null, "", "not-a-state", Infinity]) {
 console.log(
     "Dashboard PLOAM health follows configured policy"
 );
+
+const advancedFields = {
+    advancedStatus: {},
+    activeAlarms: {},
+};
+context.document.getElementById = (id) => advancedFields[id] || null;
+
+context.updateAdvancedDisplay({
+    enabled: true,
+    online: false,
+    last_error: "AuthenticationException: Authentication failed",
+});
+assert.equal(
+    advancedFields.advancedStatus.textContent,
+    "Advanced telemetry unavailable · AuthenticationException: Authentication failed"
+);
+
+for (const [activeAlarmCount, label] of [[null, "Unknown"], [0, "None"], [1, "1"]]) {
+    context.updateAdvancedDisplay({
+        enabled: true,
+        online: true,
+        poll_seconds: 30,
+        metrics: { active_alarm_count: activeAlarmCount },
+    });
+    assert.equal(advancedFields.advancedStatus.textContent, "SSH telemetry online · 30s poll");
+    assert.equal(advancedFields.activeAlarms.textContent, label);
+}
+
+let currentPath;
+const paths = [];
+const chartContext = {
+    setTransform() {},
+    clearRect() {},
+    fillText() {},
+    beginPath() { currentPath = []; },
+    moveTo(x) { currentPath.push(["move", x]); },
+    lineTo(x) { currentPath.push(["line", x]); },
+    stroke() { paths.push(currentPath); },
+};
+context.getComputedStyle = () => ({ getPropertyValue: () => "#000" });
+context.document.getElementById = () => ({
+    getBoundingClientRect: () => ({ width: 400 }),
+    getContext: () => chartContext,
+});
+
+context.drawChart(
+    "rxPowerChart",
+    [
+        { ts: "2026-12-03T00:00:00Z", rx_power_dBm: -20 },
+        { ts: "2026-12-03T00:00:01Z", rx_power_dBm: -35 },
+        { ts: "2026-12-03T00:00:04Z", rx_power_dBm: null },
+        { ts: "2026-12-03T00:00:10Z", rx_power_dBm: -19 },
+    ],
+    [{ key: "rx_power_dBm", color: "--rx" }],
+    value => value.toFixed(1)
+);
+assert.deepEqual(paths.at(-1), [["move", 60], ["line", 92.4], ["move", 384]]);

@@ -2,11 +2,14 @@
 
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import sqlite3
 import time
 from contextlib import closing
+
+from werkzeug.security import check_password_hash, generate_password_hash
 
 COOKIE_NAME = "__Host-xonu_session"
 REMEMBER_SECONDS = 7 * 24 * 60 * 60
@@ -23,16 +26,19 @@ def _token_hash(token):
 
 
 class BrowserSessions:
-    """Only hashes of bearer tokens are persisted to SQLite."""
+    """Store bearer-token hashes and revoke sessions when credentials change."""
 
     def __init__(self, db_path):
         self.db_path = db_path
+        self._credential_verifier = None
 
     def _connect(self):
         return sqlite3.connect(self.db_path, timeout=10)
 
-    def initialize(self):
+    def initialize(self, username, password):
+        credentials = json.dumps([username, password])
         with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS browser_sessions (
                     token_hash TEXT PRIMARY KEY,
@@ -46,6 +52,28 @@ class BrowserSessions:
                 CREATE INDEX IF NOT EXISTS browser_sessions_expires
                 ON browser_sessions(expires_at)
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS browser_session_credentials (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    verifier TEXT NOT NULL
+                )
+            """)
+            row = db.execute("""
+                SELECT verifier FROM browser_session_credentials WHERE id = 1
+            """).fetchone()
+
+            if row is not None and check_password_hash(row[0], credentials):
+                verifier = row[0]
+            else:
+                verifier = generate_password_hash(credentials, method="scrypt")
+                # Legacy sessions lack a verifier and must be reauthenticated.
+                db.execute("DELETE FROM browser_sessions")
+                db.execute("""
+                    INSERT INTO browser_session_credentials (id, verifier) VALUES (1, ?)
+                    ON CONFLICT(id) DO UPDATE SET verifier = excluded.verifier
+                """, (verifier,))
+
+        self._credential_verifier = verifier
 
     def issue(
         self, remember=False, browser_label="", remember_days=7
@@ -75,18 +103,25 @@ class BrowserSessions:
                 "DELETE FROM browser_sessions WHERE expires_at <= ?",
                 (now,),
             )
-            db.execute("""
+            cursor = db.execute("""
                 INSERT INTO browser_sessions (
                     token_hash, created_at, expires_at,
                     remembered, browser_label
-                ) VALUES (?, ?, ?, ?, ?)
+                )
+                SELECT ?, ?, ?, ?, ?
+                FROM browser_session_credentials
+                WHERE id = 1 AND verifier = ?
             """, (
                 _token_hash(token),
                 now,
                 expiry,
                 int(remember),
                 browser_label[:120],
+                self._credential_verifier,
             ))
+            if cursor.rowcount != 1:
+                return None
+
             db.execute("""
                 DELETE FROM browser_sessions WHERE token_hash IN (
                     SELECT token_hash FROM browser_sessions
@@ -110,7 +145,11 @@ class BrowserSessions:
                        remembered, browser_label
                 FROM browser_sessions
                 WHERE token_hash = ?
-            """, (_token_hash(token),)).fetchone()
+                AND EXISTS (
+                    SELECT 1 FROM browser_session_credentials
+                    WHERE id = 1 AND verifier = ?
+                )
+            """, (_token_hash(token), self._credential_verifier)).fetchone()
 
         if row is None or row[2] <= int(time.time()):
             return None

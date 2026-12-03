@@ -35,6 +35,9 @@ To enable ntfy notifications:
 
 An ntfy account is not required when using a server or topic that permits unauthenticated publishing.
 
+When changing the server URL, enter a token for the new server or select
+**Clear saved access token** if the new server allows unauthenticated publishing.
+
 ## Gotify
 
 Gotify notifications can be delivered to a Gotify server using an application token.
@@ -49,6 +52,9 @@ To enable Gotify notifications:
 6. Save the settings.
 
 The dashboard maps alert severity to Gotify message priority so more important alerts can be presented with a higher priority.
+
+When changing the server URL, enter an application token for the new server.
+To remove a saved token, disable Gotify and select **Clear saved application token**.
 
 ## Pushover
 

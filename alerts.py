@@ -12,6 +12,7 @@ from tx_health import classify_tx_power
 
 CONFIG_VERSION = 4
 ALERT_HISTORY_MAX_OFFSET = 100_000
+ALERT_EVENT_BACKLOG_LIMIT = 256
 
 TX_PROFILE_LEGACY = "legacy"
 TX_PROFILE_XGSPONST2001_A01 = (
@@ -209,6 +210,7 @@ class AlertManager:
         self.previous = {}
         self.pending = {}
         self.last_alert = {}
+        self._pending_events = []
 
         self.notification_manager = (
             NotificationManager(
@@ -773,8 +775,6 @@ class AlertManager:
     def _persist_runtime_state_locked(
         self,
     ):
-        con = None
-
         try:
             config_json = (
                 self._runtime_config_json(
@@ -786,9 +786,19 @@ class AlertManager:
                 self._runtime_state_json_locked()
             )
 
-            con = self._connect_db()
-
-            with con:
+            with closing(self._connect_db()) as con, con:
+                con.executemany(
+                    """
+                    INSERT INTO alert_events (
+                        ts, alert_type, severity, metric,
+                        previous_value, current_value, delta, message
+                    ) VALUES (
+                        :ts, :alert_type, :severity, :metric,
+                        :previous_value, :current_value, :delta, :message
+                    )
+                    """,
+                    self._pending_events,
+                )
                 con.execute(
                     """
                     INSERT INTO alert_runtime_state (
@@ -816,12 +826,17 @@ class AlertManager:
         ) as exc:
             print(
                 "Alert runtime state persistence "
-                f"failed: {exc}"
+                f"failed ({len(self._pending_events)} alerts pending): {exc}"
             )
+            return
 
-        finally:
-            if con is not None:
-                con.close()
+        events = self._pending_events
+        self._pending_events = []
+        for event in events:
+            try:
+                self.notification_manager.process_event(event)
+            except Exception as exc:
+                print(f"Notification processing failed: {exc}")
 
 
     def _persist_runtime_state(
@@ -2330,60 +2345,22 @@ class AlertManager:
         delta,
         message,
     ):
-        """Persist an alert before attempting external notification delivery.
+        """Stage an event for the same transaction as its detector state."""
+        with self.lock:
+            if len(self._pending_events) >= ALERT_EVENT_BACKLOG_LIMIT:
+                print(f"Alert event backlog full: dropped {alert_type} at {ts}")
+                return
 
-        Notification failures are intentionally contained so an alert that was
-        successfully detected and stored remains part of history even when an
-        external provider is unavailable or misconfigured.
-        """
-
-        with closing(self._connect_db()) as con, con:
-            con.execute(
-                """
-                INSERT INTO alert_events (
-                    ts,
-                    alert_type,
-                    severity,
-                    metric,
-                    previous_value,
-                    current_value,
-                    delta,
-                    message
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    ts,
-                    alert_type,
-                    severity,
-                    metric,
-                    previous_value,
-                    current_value,
-                    delta,
-                    message,
-                ),
-            )
-
-        event = {
-            "ts": ts,
-            "alert_type": alert_type,
-            "severity": severity,
-            "metric": metric,
-            "previous_value": previous_value,
-            "current_value": current_value,
-            "delta": delta,
-            "message": message,
-        }
-
-        try:
-            self.notification_manager.process_event(
-                event
-            )
-        except Exception as exc:
-            print(
-                "Notification processing failed: "
-                f"{exc}"
-            )
+            self._pending_events.append({
+                "ts": ts,
+                "alert_type": alert_type,
+                "severity": severity,
+                "metric": metric,
+                "previous_value": previous_value,
+                "current_value": current_value,
+                "delta": delta,
+                "message": message,
+            })
 
 
     def _process_counter(
@@ -3508,32 +3485,14 @@ class AlertManager:
     ):
         """Evaluate alerts derived from a successful core telemetry sample."""
 
-        self._process_core_reachability(
-            ts=ts,
-            online=True,
-        )
+        with self.lock:
+            self._process_core_reachability(ts=ts, online=True)
+            self._process_ploam_state(ts, metrics)
+            self._process_rx_power(ts, metrics)
+            self._process_tx_power(ts, metrics)
+            self._process_thermal_state(ts, metrics)
 
-        self._process_ploam_state(
-            ts,
-            metrics,
-        )
-
-        self._process_rx_power(
-            ts,
-            metrics,
-        )
-
-        self._process_tx_power(
-            ts,
-            metrics,
-        )
-
-        self._process_thermal_state(
-            ts,
-            metrics,
-        )
-
-        self._persist_runtime_state()
+            self._persist_runtime_state_locked()
 
 
     def process_core_unreachable(
@@ -3543,13 +3502,9 @@ class AlertManager:
     ):
         """Record core-collector reachability state when collection fails."""
 
-        self._process_core_reachability(
-            ts=ts,
-            online=False,
-            error=error,
-        )
-
-        self._persist_runtime_state()
+        with self.lock:
+            self._process_core_reachability(ts=ts, online=False, error=error)
+            self._persist_runtime_state_locked()
 
 
     def process_sample(
@@ -3559,43 +3514,22 @@ class AlertManager:
     ):
         """Evaluate alerts derived from one advanced SSH telemetry sample."""
 
-        self._process_gem_key_errors(
-            ts,
-            metrics,
-        )
+        with self.lock:
+            self._process_gem_key_errors(ts, metrics)
+            for rule in ALERT_CONFIG["counters"]:
+                self._process_counter(
+                    ts=ts,
+                    metrics=metrics,
+                    metric_name=rule["metric_name"],
+                    alert_type=rule["alert_type"],
+                    severity=rule["severity"],
+                    label=rule["label"],
+                    min_delta=rule["min_delta"],
+                    cooldown_seconds=rule["cooldown_seconds"],
+                )
+            self._process_active_alarms(ts, metrics)
 
-        for rule in (
-            ALERT_CONFIG["counters"]
-        ):
-            self._process_counter(
-                ts=ts,
-                metrics=metrics,
-                metric_name=(
-                    rule["metric_name"]
-                ),
-                alert_type=(
-                    rule["alert_type"]
-                ),
-                severity=(
-                    rule["severity"]
-                ),
-                label=rule["label"],
-                min_delta=(
-                    rule["min_delta"]
-                ),
-                cooldown_seconds=(
-                    rule[
-                        "cooldown_seconds"
-                    ]
-                ),
-            )
-
-        self._process_active_alarms(
-            ts,
-            metrics,
-        )
-
-        self._persist_runtime_state()
+            self._persist_runtime_state_locked()
 
 
     def recent_events(

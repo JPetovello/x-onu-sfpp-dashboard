@@ -3,11 +3,12 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from unittest.mock import patch
 
 from alerts import AlertManager
 
 
-from contextlib import closing
 class AlertRuntimePersistenceTests(unittest.TestCase):
 
     def setUp(self):
@@ -168,6 +169,84 @@ class AlertRuntimePersistenceTests(unittest.TestCase):
             ],
             25,
         )
+
+    def test_failed_alert_insert_retries_counter_and_alarm_transitions(self):
+        with patch("alerts.NotificationManager"):
+            manager = AlertManager(self.db_path)
+        manager.process_sample(
+            "2026-09-14T18:00:00+00:00", {"bip_errors": 25, "active_alarm_count": 1}
+        )
+
+        with closing(sqlite3.connect(self.db_path)) as con, con:
+            baseline = con.execute("SELECT state_json FROM alert_runtime_state").fetchone()
+            con.execute("""
+                CREATE TRIGGER fail_alarm_insert BEFORE INSERT ON alert_events
+                WHEN NEW.alert_type = 'active_alarms_cleared'
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated alert write failure');
+                END
+            """)
+
+        failed_at = "2026-09-14T18:00:30+00:00"
+        manager.process_sample(failed_at, {"bip_errors": 40, "active_alarm_count": 0})
+        self.assertEqual(manager.recent_events(), [])
+        manager.notification_manager.process_event.assert_not_called()
+
+        with closing(sqlite3.connect(self.db_path)) as con, con:
+            self.assertEqual(
+                con.execute("SELECT state_json FROM alert_runtime_state").fetchone(), baseline
+            )
+            con.execute("DROP TRIGGER fail_alarm_insert")
+
+        # The alarm returned before SQLite recovered. Keep the original clear
+        # event as well as the new increase.
+        recovered_at = "2026-09-14T18:01:00+00:00"
+        manager.process_sample(recovered_at, {"bip_errors": 40, "active_alarm_count": 1})
+        manager.process_sample("2026-09-14T18:01:30+00:00", {
+            "bip_errors": 40,
+            "active_alarm_count": 1,
+        })
+
+        with closing(sqlite3.connect(self.db_path)) as con:
+            rows = con.execute("""
+                SELECT ts, alert_type, previous_value, current_value, delta
+                FROM alert_events ORDER BY id
+            """).fetchall()
+        self.assertEqual(rows, [
+            (failed_at, "bip_errors", 25, 40, 15),
+            (failed_at, "active_alarms_cleared", 1, 0, -1),
+            (recovered_at, "active_alarms", 0, 1, 1),
+        ])
+        self.assertEqual(manager.notification_manager.process_event.call_count, 3)
+
+    def test_failed_state_write_rolls_back_alert_and_notification_failure_does_not_duplicate(self):
+        with patch("alerts.NotificationManager"):
+            manager = AlertManager(self.db_path)
+        manager.process_core_sample("2026-09-14T18:00:00+00:00", {"ploam_state": 51})
+        with closing(sqlite3.connect(self.db_path)) as con, con:
+            con.execute("""
+                CREATE TRIGGER fail_state_write BEFORE UPDATE ON alert_runtime_state
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated state write failure');
+                END
+            """)
+
+        failed_at = "2026-09-14T18:00:10+00:00"
+        manager.process_core_sample(failed_at, {"ploam_state": 30})
+        self.assertEqual(manager.recent_events(), [])
+        manager.notification_manager.process_event.assert_not_called()
+
+        with closing(sqlite3.connect(self.db_path)) as con, con:
+            con.execute("DROP TRIGGER fail_state_write")
+
+        manager.notification_manager.process_event.side_effect = RuntimeError("offline fixture")
+        manager.process_core_sample("2026-09-14T18:00:20+00:00", {"ploam_state": 30})
+        manager.process_core_sample("2026-09-14T18:00:30+00:00", {"ploam_state": 30})
+        events = manager.recent_events()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["alert_type"], "ploam_not_operational")
+        self.assertEqual(events[0]["ts"], failed_at)
+        manager.notification_manager.process_event.assert_called_once()
 
     def test_pending_reachability_debounce_survives_restart(self):
         manager = AlertManager(self.db_path)

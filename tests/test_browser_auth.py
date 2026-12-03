@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from flask import Flask, jsonify
 
@@ -21,48 +22,53 @@ class BrowserAuthIntegrationTests(unittest.TestCase):
         )
         self.addCleanup(temporary.cleanup)
 
-        database = str(
+        self.database = str(
             Path(temporary.name) / "test.sqlite"
         )
 
         self.auth = BrowserAuth(
-            database,
+            self.database,
             ORIGIN,
             "admin",
             "correct-password",
         )
 
-        self.app = Flask(
+        self.app = self.make_app(self.auth)
+        self.client = self.app.test_client()
+
+    @staticmethod
+    def make_app(auth):
+        app = Flask(
             __name__,
             template_folder="../web_templates",
         )
-        self.app.config["TESTING"] = True
+        app.config["TESTING"] = True
 
-        @self.app.context_processor
+        @app.context_processor
         def browser_mode():
             return {"browser_auth_enabled": True}
 
-        self.app.before_request(
-            self.auth.check_request
+        app.before_request(
+            auth.check_request
         )
 
-        @self.app.get("/")
+        @app.get("/")
         def dashboard():
             return "Dashboard ready"
 
-        @self.app.get("/api/health")
+        @app.get("/api/health")
         def health():
             return jsonify(status="healthy")
 
-        @self.app.route(
+        @app.route(
             "/api/test-config",
             methods=["GET", "PUT"],
         )
         def test_config():
             return jsonify(ok=True)
 
-        self.auth.install(self.app)
-        self.client = self.app.test_client()
+        auth.install(app)
+        return app
 
     def request(self, method, path, client=None, **kwargs):
         target = client or self.client
@@ -79,13 +85,14 @@ class BrowserAuthIntegrationTests(unittest.TestCase):
         remember=True,
         client=None,
         origin=ORIGIN,
+        username="admin",
     ):
         return self.request(
             "POST",
             "/api/browser-login",
             client=client,
             json={
-                "username": "admin",
+                "username": username,
                 "password": password,
                 "remember": remember,
             },
@@ -135,6 +142,39 @@ class BrowserAuthIntegrationTests(unittest.TestCase):
         self.assertIn(b'id="trustedBrowserList"', response.data)
         self.assertIn(b"/static/trusted_browsers.js", response.data)
         self.assertIn(b"Trusted Browsers", response.data)
+
+    def test_non_ascii_credentials_are_compared_exactly(self):
+        with patch.multiple(self.auth, username="André", password="café-🔒"):
+            self.assertEqual(self.login(username="Andre", password="café-🔒").status_code, 401)
+            self.assertEqual(self.login(username="André", password="cafe-🔒").status_code, 401)
+            self.assertEqual(self.login(username="André", password="café-🔒").status_code, 200)
+
+        self.assertEqual(self.request("GET", "/api/browser-session").status_code, 200)
+
+    def test_non_ascii_attempt_against_ascii_credentials_is_rejected(self):
+        self.assertEqual(self.login(password="café").status_code, 401)
+
+    def test_unpaired_surrogate_in_credentials_is_rejected(self):
+        self.assertEqual(self.login(username="\ud800").status_code, 400)
+        self.assertEqual(self.login(password="\ud800").status_code, 400)
+
+    def test_password_change_requires_a_new_browser_login(self):
+        self.assertEqual(self.login().status_code, 200)
+        remembered_cookie = self.client.get_cookie(
+            COOKIE_NAME, domain="dashboard.example.test"
+        )
+        rotated = BrowserAuth(self.database, ORIGIN, "admin", "new-password")
+        client = self.make_app(rotated).test_client()
+        client.set_cookie(COOKIE_NAME, remembered_cookie.value, domain=rotated.host)
+
+        self.assertEqual(
+            self.request("GET", "/api/browser-session", client=client).status_code, 401
+        )
+        self.assertEqual(self.login(client=client).status_code, 401)
+        self.assertEqual(self.login(password="new-password", client=client).status_code, 200)
+        self.assertEqual(
+            self.request("GET", "/api/browser-session", client=client).status_code, 200
+        )
 
     def test_current_session_id_matches_active_session(self):
         self.assertEqual(self.login().status_code, 200)

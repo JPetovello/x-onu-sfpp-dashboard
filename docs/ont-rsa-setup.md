@@ -145,7 +145,7 @@ After Unraid recreates the container, open **Advanced** and check that it shows
 live ONT data. For a definitive check, run the block below in the Unraid
 terminal. If you renamed the container, update the first line. It verifies
 that the container can read the mounted key, has an empty ONT SSH password,
-and has written at least one advanced SSH sample since it started.
+and has saved a PON status over SSH since it started.
 
 ```bash
 container=X-ONU-SFPP-Dashboard
@@ -170,18 +170,27 @@ except OSError:
 started = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).isoformat()
 database = Path(os.environ.get("DATA_DIR", "/data"), "metrics.db").resolve()
 with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
-    latest = db.execute(
-        "SELECT MAX(ts) FROM advanced_samples WHERE ts >= ?", (started,)
-    ).fetchone()[0]
+    sample = db.execute(
+        """
+        SELECT ts, pon_state FROM advanced_samples
+        WHERE ts >= ? AND TRIM(pon_state) <> ''
+        ORDER BY ts DESC LIMIT 1
+        """,
+        (started,),
+    ).fetchone()
 
-if not latest:
-    raise SystemExit("WAIT: No SSH sample since this container started. Retry in about 30 seconds.")
-print("PASS: RSA-only configuration saved fresh SSH telemetry.")
+if sample is None:
+    raise SystemExit("WAIT: No PON status saved over SSH since startup. Retry after the next poll.")
+latest, pon_state = sample
+print("PASS: RSA-only configuration saved fresh PON status over SSH.")
 print("Latest SSH sample (UTC):", latest)
+print("PON status:", pon_state)
 PY
 ```
 
-If **Advanced** fails, check the key paths, file permissions, and passphrase in
-the container settings. To restore password authentication, clear or remove
+If SSH telemetry is unavailable, check the status on the **Advanced** page and
+the Unraid container log. For authentication errors, check the key paths,
+file permissions, and passphrase in the container settings. To restore
+password authentication, clear or remove
 `SSH_KEY_FILE`, remove the passphrase variable and key mount, re-enter the ONT
 SSH password, and apply. Keep the current `/data` mapping and saved host key.

@@ -704,7 +704,9 @@ function updateAdvancedDisplay(
     ) {
         setText(
             "advancedStatus",
-            "Advanced telemetry unavailable"
+            data.last_error
+                ? `Advanced telemetry unavailable · ${data.last_error}`
+                : "Advanced telemetry unavailable"
         );
 
         setClass(
@@ -1151,30 +1153,12 @@ function updateHealthCounters() {
     );
 
 
-    const alarms =
-        Number(
-            m.active_alarm_count
-        );
-
-    if (
-        Number.isFinite(
-            alarms
-        )
-    ) {
-        setText(
-            "activeAlarms",
-            alarms === 0
-                ? "None"
-                : fmtInteger(
-                    alarms
-                )
-        );
-    } else {
-        setText(
-            "activeAlarms",
-            "-"
-        );
-    }
+    const alarmCount = m.active_alarm_count;
+    const alarmLabel = alarmCount === 0 ? "None" : fmtInteger(alarmCount);
+    setText(
+        "activeAlarms",
+        Number.isFinite(alarmCount) ? alarmLabel : "Unknown"
+    );
 
 
     const keyDelta =
@@ -1693,8 +1677,9 @@ function drawChart(
     };
 
 
-    const values =
-        [];
+    const timestamps = rows.map(row => Date.parse(row.ts));
+    const validTimes = timestamps.filter(Number.isFinite);
+    const values = [];
 
 
     for (
@@ -1705,12 +1690,7 @@ function drawChart(
             const item
             of series
         ) {
-            const value =
-                Number(
-                    row[
-                        item.key
-                    ]
-                );
+            const value = row[item.key];
 
             if (
                 Number.isFinite(
@@ -1726,7 +1706,7 @@ function drawChart(
 
 
     if (
-        !rows.length ||
+        !validTimes.length ||
         !values.length
     ) {
         ctx.fillStyle =
@@ -1833,18 +1813,10 @@ function drawChart(
         padding.bottom;
 
 
-    const xFor =
-        index =>
-            padding.left +
-            (
-                index /
-                Math.max(
-                    1,
-                    rows.length -
-                    1
-                )
-            ) *
-            plotWidth;
+    const firstTime = Math.min(...validTimes);
+    const duration = Math.max(...validTimes) - firstTime;
+    const xFor = timestamp =>
+        padding.left + (timestamp - firstTime) / Math.max(1, duration) * plotWidth;
 
 
     const yFor =
@@ -1936,36 +1908,10 @@ function drawChart(
     }
 
 
-    const timeIndexes = [
-        0,
-        Math.floor(
-            (
-                rows.length -
-                1
-            ) /
-            2
-        ),
-        rows.length -
-        1
-    ];
-
-
-    for (
-        const index
-        of timeIndexes
-    ) {
-        if (
-            index < 0 ||
-            !rows[index]
-        ) {
-            continue;
-        }
-
-
-        const date =
-            new Date(
-                rows[index].ts
-            );
+    const timeTicks = duration ? [0, 0.5, 1] : [0];
+    for (const fraction of timeTicks) {
+        const timestamp = firstTime + fraction * duration;
+        const date = new Date(timestamp);
 
 
         const label =
@@ -1991,10 +1937,7 @@ function drawChart(
                 );
 
 
-        const x =
-            xFor(
-                index
-            );
+        const x = xFor(timestamp);
 
 
         ctx.fillText(
@@ -2045,18 +1988,12 @@ function drawChart(
             i < rows.length;
             i += 1
         ) {
-            const value =
-                Number(
-                    rows[i][
-                        item.key
-                    ]
-                );
+            const value = rows[i][item.key];
+            const timestamp = timestamps[i];
 
 
             if (
-                !Number.isFinite(
-                    value
-                )
+                !Number.isFinite(value) || !Number.isFinite(timestamp)
             ) {
                 started =
                     false;
@@ -2065,8 +2002,7 @@ function drawChart(
             }
 
 
-            const x =
-                xFor(i);
+            const x = xFor(timestamp);
 
             const y =
                 yFor(value);

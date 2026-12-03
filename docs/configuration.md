@@ -126,9 +126,13 @@ With Remember This Browser enabled, durations are 1, 3, 7, 14 or 30 days;
 the default selection is 7 days. Without it, the cookie has no persistent
 Max-Age and the server lifetime is 12 hours.
 
-Bearer-token hashes, never raw bearer tokens, are stored in `/data/metrics.db`.
-Sessions can be revoked using Trusted Browsers; the server retains at most
-32 session records.
+The dashboard stores bearer-token hashes in `/data/metrics.db` and retains
+at most 32 session records. Use **Trusted Browsers** to revoke individual
+sessions. Changing the dashboard username or password signs out all browsers.
+The dashboard detects changes at startup using a salted scrypt hash stored
+in the same database.
+Upgrading from a version that predates credential-change revocation also
+requires browsers to sign in once.
 
 Browser-mode cookies use `__Host-xonu_session`, Secure, HttpOnly,
 SameSite=Lax, and Path=/. This mode is designed for HTTPS only.

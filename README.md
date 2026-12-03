@@ -171,7 +171,9 @@ Available alert-history retention periods are:
 
 New installations default to **1 year** of alert history.
 
-Expired records are removed automatically. Selecting **Unlimited** disables automatic cleanup for that data type.
+The dashboard removes expired records at startup, after a retention setting
+changes, and about once an hour. Selecting **Unlimited** disables automatic
+cleanup for that data type.
 
 Existing installations preserve their effective telemetry retention setting during upgrade rather than being silently changed to the new-install default.
 
@@ -245,8 +247,8 @@ establish browser sessions.
 
 **Remember This Browser** offers 1, 3, 7, 14, or 30 days (default: 7 days).
 Without the option enabled, the cookie is nonpersistent and the server-enforced
-session expiry is 12 hours. The server always enforces expiry, and sessions
-can be revoked from Trusted Browsers.
+session expiry is 12 hours. Use **Trusted Browsers** to revoke individual
+sessions. Changing the dashboard username or password signs out all browsers.
 
 Login attempts are rate-limited after five failed attempts in a five-minute
 window for the apparent client. By default, clients behind the same reverse

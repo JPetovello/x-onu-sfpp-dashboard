@@ -45,7 +45,7 @@ class BrowserAuth:
         self.password = password
 
         self.sessions = BrowserSessions(db_path)
-        self.sessions.initialize()
+        self.sessions.initialize(username, password)
 
         self._fail_lock = threading.Lock()
         self._failures = {}
@@ -240,11 +240,17 @@ class BrowserAuth:
                     error="Too many login attempts"
                 ), 429
 
+            try:
+                username_bytes = username.encode("utf-8")
+                password_bytes = password.encode("utf-8")
+            except UnicodeEncodeError:
+                return jsonify(error="Invalid request"), 400
+
             user_ok = hmac.compare_digest(
-                username, self.username
+                username_bytes, self.username.encode("utf-8")
             )
             pass_ok = hmac.compare_digest(
-                password, self.password
+                password_bytes, self.password.encode("utf-8")
             )
 
             if not (user_ok & pass_ok):
@@ -254,11 +260,14 @@ class BrowserAuth:
                     error="Invalid username or password"
                 ), 401
 
-            token, expires_at = self.sessions.issue(
+            session = self.sessions.issue(
                 remember=remember,
                 browser_label=request.user_agent.string,
                 remember_days=remember_days,
             )
+            if session is None:
+                return jsonify(error="Dashboard credentials changed"), 503
+            token, expires_at = session
 
             response = jsonify(
                 ok=True,
@@ -284,6 +293,8 @@ class BrowserAuth:
         def browser_session():
             token = request.cookies.get(COOKIE_NAME)
             record = self.sessions.find(token)
+            if record is None:
+                return jsonify(error="Authentication required"), 401
 
             return jsonify(
                 id=record["id"],

@@ -11,6 +11,7 @@ from datetime import datetime, timezone, timedelta
 import paramiko
 
 from alerts import AlertManager
+from telemetry_history import history_rows
 
 
 RANGES = {
@@ -474,6 +475,9 @@ class AdvancedCollector:
             ):
                 continue
 
+            if stripped.rstrip(".").casefold() == "no active alarms":
+                continue
+
             if (
                 set(stripped)
                 <= {"-", "="}
@@ -692,10 +696,12 @@ class AdvancedCollector:
 
         command = r'''
 echo __XONU_STATUS__
-pontop -b -g s
+pontop -b -g s || echo __XONU_STATUS_FAILED__
 
 echo __XONU_ALARMS__
-pontop -b -g w
+if pontop -b -g w; then
+    echo __XONU_ALARMS_OK__
+fi
 
 echo __XONU_GEM_STATUS__
 pontop -b -g 'GEM/XGEM Port Status'
@@ -740,6 +746,11 @@ END {
                 "",
             )
         )
+        pon_state = status.get("PON PLOAM Status")
+        if "STATUS_FAILED" in sections:
+            raise RuntimeError("ONT PON status command failed")
+        if not pon_state:
+            raise RuntimeError("ONT status response is missing PON PLOAM Status")
 
         fec = self._parse_key_values(
             sections.get(
@@ -778,12 +789,10 @@ END {
             )
         )
 
-        alarms = self._parse_alarms(
-            sections.get(
-                "ALARMS",
-                "",
-            )
-        )
+        alarm_output = sections.get("ALARMS")
+        alarms = None
+        if "ALARMS_OK" in sections and alarm_output:
+            alarms = self._parse_alarms(alarm_output)
 
         system = self._parse_system(
             sections.get(
@@ -793,10 +802,7 @@ END {
         )
 
         metrics = {
-            "pon_state":
-                status.get(
-                    "PON PLOAM Status"
-                ),
+            "pon_state": pon_state,
 
             "fec_upstream":
                 status.get(
@@ -816,8 +822,7 @@ END {
                     "FEC downstream"
                 ),
 
-            "active_alarm_count":
-                len(alarms),
+            "active_alarm_count": len(alarms) if alarms is not None else None,
 
             "alarms":
                 alarms,
@@ -1612,19 +1617,14 @@ pontop -b -g 'Debug Burst Profile'
                 )
 
         except Exception as exc:
-
+            error = f"{type(exc).__name__}: {exc}"
             with self.lock:
+                error_changed = self.state["last_error"] != error
+                self.state["online"] = False
+                self.state["last_error"] = error
 
-                self.state[
-                    "online"
-                ] = False
-
-                self.state[
-                    "last_error"
-                ] = (
-                    f"{type(exc).__name__}: "
-                    f"{exc}"
-                )
+            if error_changed:
+                print(f"Advanced telemetry collection failed: {error!r}")
 
         finally:
 
@@ -1758,91 +1758,21 @@ pontop -b -g 'Debug Burst Profile'
             delta
         ).isoformat()
 
-        max_points = 900
-
         with closing(self._connect_db()) as con, con:
-
-            row_count = con.execute(
-                """
-                SELECT COUNT(*)
-                FROM advanced_samples
-                WHERE ts >= ?
-                """,
+            return history_rows(
+                con,
+                "advanced_samples",
                 (
-                    cutoff,
+                    "ts", "gem_id", "upload_bps", "download_bps", "key_errors",
+                    "bip_errors", "corrected_fec_codewords", "uncorrected_fec_codewords",
+                    "fec_errored_seconds", "psbd_hec_uncorrected", "fs_hec_uncorrected",
+                    "ploam_mic_errors", "active_alarm_count", "ont_uptime_seconds",
+                    "load_1m", "load_5m", "load_15m", "memory_total_kb",
+                    "memory_used_kb", "memory_available_kb",
                 ),
-            ).fetchone()[0]
-
-            step = max(
-                1,
-                row_count
-                //
-                max_points,
-            )
-
-            rows = con.execute("""
-                SELECT
-                ts,
-                gem_id,
-                upload_bps,
-                download_bps,
-                key_errors,
-                bip_errors,
-                corrected_fec_codewords,
-                uncorrected_fec_codewords,
-                fec_errored_seconds,
-                psbd_hec_uncorrected,
-                fs_hec_uncorrected,
-                ploam_mic_errors,
-                active_alarm_count,
-                ont_uptime_seconds,
-                load_1m,
-                load_5m,
-                load_15m,
-                memory_total_kb,
-                memory_used_kb,
-                memory_available_kb
-                FROM (
-                    SELECT
-                        rowid AS sample_rowid,
-                    ts,
-                    gem_id,
-                    upload_bps,
-                    download_bps,
-                    key_errors,
-                    bip_errors,
-                    corrected_fec_codewords,
-                    uncorrected_fec_codewords,
-                    fec_errored_seconds,
-                    psbd_hec_uncorrected,
-                    fs_hec_uncorrected,
-                    ploam_mic_errors,
-                    active_alarm_count,
-                    ont_uptime_seconds,
-                    load_1m,
-                    load_5m,
-                    load_15m,
-                    memory_total_kb,
-                    memory_used_kb,
-                    memory_available_kb,
-                        ROW_NUMBER() OVER (
-                            ORDER BY ts ASC, rowid ASC
-                        ) AS sample_number
-                    FROM advanced_samples
-                    WHERE ts >= ?
-                )
-                WHERE ((sample_number - 1) % ?) = 0
-                ORDER BY sample_number ASC
-            """, (
+                ("upload_bps", "download_bps"),
                 cutoff,
-                step,
-            )).fetchall()
-
-        return [
-            dict(row)
-            for row
-            in rows
-        ]
+            )
 
 
     def stats(

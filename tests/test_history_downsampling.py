@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -9,7 +10,6 @@ import app as app_module
 from advanced import AdvancedCollector
 
 
-from contextlib import closing
 class HistoryDownsamplingTests(unittest.TestCase):
 
     def setUp(self):
@@ -203,31 +203,32 @@ class HistoryDownsamplingTests(unittest.TestCase):
             [float(index) for index in range(10)],
         )
 
-    def test_core_large_history_preserves_existing_sampling(self):
-        self._insert_core_rows(1801)
+    def test_dense_core_history_keeps_endpoints_and_extrema_from_each_series(self):
+        self._insert_core_rows(1799)
+        with closing(sqlite3.connect(self.core_db)) as con, con:
+            con.execute("UPDATE samples SET rx_power_dBm = -35 WHERE ts = ?", (self._timestamp(701),))
+            con.execute("UPDATE samples SET tx_power_dBm = 9 WHERE ts = ?", (self._timestamp(703),))
+            con.execute("UPDATE samples SET cpu1_tempC = 3000 WHERE ts = ?", (self._timestamp(705),))
+            con.execute("UPDATE samples SET cpu2_tempC = -20 WHERE ts = ?", (self._timestamp(707),))
+            con.execute("UPDATE samples SET optic_tempC = 3000 WHERE ts = ?", (self._timestamp(709),))
 
         history = self._core_history()
 
-        # Existing behavior:
-        # step = 1801 // 900 = 2
-        # rows[::2] returns indexes 0..1800.
-        expected = list(
-            range(
-                0,
-                1801,
-                2,
-            )
-        )
-
-        self.assertEqual(
-            len(history),
-            len(expected),
-        )
-
-        self.assertEqual(
-            [row["cpu1_tempC"] for row in history],
-            [float(index) for index in expected],
-        )
+        self.assertLessEqual(len(history), 900)
+        timestamps = [row["ts"] for row in history]
+        self.assertEqual(timestamps, sorted(set(timestamps)))
+        self.assertEqual(timestamps[0], self._timestamp(0))
+        self.assertEqual(timestamps[-1], self._timestamp(1798))
+        by_time = {row["ts"]: row for row in history}
+        for index, metric, expected in (
+            (701, "rx_power_dBm", -35),
+            (703, "tx_power_dBm", 9),
+            (705, "cpu1_tempC", 3000),
+            (707, "cpu2_tempC", -20),
+            (709, "optic_tempC", 3000),
+        ):
+            with self.subTest(metric=metric):
+                self.assertEqual(by_time[self._timestamp(index)][metric], expected)
 
     def test_advanced_small_history_preserves_every_row(self):
         self._insert_advanced_rows(10)
@@ -244,28 +245,34 @@ class HistoryDownsamplingTests(unittest.TestCase):
             list(range(10)),
         )
 
-    def test_advanced_large_history_preserves_existing_sampling(self):
-        self._insert_advanced_rows(1801)
+    def test_dense_advanced_history_keeps_traffic_extrema_and_skips_nulls(self):
+        self._insert_advanced_rows(1799)
+        with closing(sqlite3.connect(self.advanced_db)) as con, con:
+            con.execute("UPDATE advanced_samples SET upload_bps = 800, download_bps = 500")
+            con.execute("UPDATE advanced_samples SET upload_bps = NULL WHERE gem_id = 705")
+            con.execute("UPDATE advanced_samples SET upload_bps = 2500 WHERE gem_id = 701")
+            con.execute("UPDATE advanced_samples SET download_bps = 0 WHERE gem_id = 703")
 
         history = self._advanced_history()
 
-        expected = list(
-            range(
-                0,
-                1801,
-                2,
-            )
-        )
+        self.assertLessEqual(len(history), 900)
+        gem_ids = [row["gem_id"] for row in history]
+        self.assertEqual(gem_ids, sorted(set(gem_ids)))
+        self.assertEqual((gem_ids[0], gem_ids[-1]), (0, 1798))
+        by_gem = {row["gem_id"]: row for row in history}
+        self.assertEqual(by_gem[701]["upload_bps"], 2500)
+        self.assertEqual(by_gem[703]["download_bps"], 0)
+        self.assertEqual(min(row["upload_bps"] for row in history if row["upload_bps"] is not None), 800)
 
-        self.assertEqual(
-            len(history),
-            len(expected),
-        )
+    def test_dense_history_with_duplicate_timestamps_keeps_extrema(self):
+        self._insert_advanced_rows(901)
+        with closing(sqlite3.connect(self.advanced_db)) as con, con:
+            con.execute("UPDATE advanced_samples SET ts = ?, upload_bps = 800", (self._timestamp(0),))
+            con.execute("UPDATE advanced_samples SET upload_bps = 5000 WHERE gem_id = 550")
 
-        self.assertEqual(
-            [row["gem_id"] for row in history],
-            expected,
-        )
+        history = self._advanced_history()
+
+        self.assertEqual([row["gem_id"] for row in history], [0, 550, 900])
 
 
 if __name__ == "__main__":

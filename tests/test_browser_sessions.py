@@ -27,7 +27,7 @@ class BrowserSessionTests(unittest.TestCase):
 
         self.db_path = Path(tmp.name) / "test.sqlite"
         self.sessions = BrowserSessions(str(self.db_path))
-        self.sessions.initialize()
+        self.sessions.initialize("admin", "correct-password")
 
     def test_database_initialization(self):
         with closing(sqlite3.connect(self.db_path)) as db:
@@ -42,8 +42,51 @@ class BrowserSessionTests(unittest.TestCase):
 
         # Reinitialization must preserve existing sessions.
         token, _ = self.sessions.issue()
-        self.sessions.initialize()
-        self.assertIsNotNone(self.sessions.find(token))
+        restarted = BrowserSessions(self.db_path)
+        restarted.initialize("admin", "correct-password")
+        self.assertIsNotNone(restarted.find(token))
+
+    def test_credential_change_revokes_sessions_and_stale_instances_cannot_issue(self):
+        remembered, _ = self.sessions.issue(remember=True)
+        temporary, _ = self.sessions.issue(remember=False)
+
+        rotated = BrowserSessions(self.db_path)
+        rotated.initialize("admin", "new-password")
+
+        self.assertEqual(rotated.active(), [])
+        self.assertIsNone(rotated.find(remembered))
+        self.assertIsNone(rotated.find(temporary))
+        self.assertIsNone(self.sessions.issue())
+        new_token, _ = rotated.issue(remember=True)
+        self.assertIsNotNone(rotated.find(new_token))
+        self.assertIsNone(self.sessions.find(new_token))
+
+        renamed = BrowserSessions(self.db_path)
+        renamed.initialize("new-admin", "new-password")
+        self.assertIsNone(renamed.find(new_token))
+
+        restored = BrowserSessions(self.db_path)
+        restored.initialize("admin", "correct-password")
+        self.assertIsNone(restored.find(remembered))
+        self.assertIsNone(restored.find(temporary))
+
+    def test_upgrade_revokes_sessions_without_a_credential_verifier(self):
+        token, _ = self.sessions.issue(remember=True)
+        with closing(sqlite3.connect(self.db_path)) as db, db:
+            db.execute("DROP TABLE browser_session_credentials")
+            db.execute("CREATE TABLE samples (value INTEGER)")
+            db.execute("INSERT INTO samples VALUES (42)")
+
+        upgraded = BrowserSessions(self.db_path)
+        upgraded.initialize("admin", "correct-password")
+
+        self.assertIsNone(upgraded.find(token))
+        self.assertEqual(upgraded.active(), [])
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT value FROM samples").fetchone(), (42,))
+            verifier = db.execute("SELECT verifier FROM browser_session_credentials").fetchone()[0]
+        self.assertTrue(verifier.startswith("scrypt:"))
+        self.assertNotIn("correct-password", verifier)
 
     def test_random_session_tokens(self):
         tokens = {
