@@ -5,7 +5,8 @@ later** and no SSH key. RSA is optional. You can use the dashboard with core
 telemetry alone or keep using an ONT SSH password for advanced telemetry.
 
 The commands that add the public key are for the **root account on compatible
-8311 community firmware**. This setup was tested with 8311 v2.8.3. For other
+8311 community firmware**. The key location and live RSA telemetry were tested
+with 8311 v2.8.3. For other
 firmware or a different SSH account, use the firmware's own instructions for
 adding a public key. [8311 firmware authentication reference](https://github.com/djGrrr/8311-was-110-firmware-builder#authentication)
 
@@ -106,19 +107,30 @@ ssh -n -F /dev/null -p "$ONT_PORT" \
 
 ## 5. Switch the dashboard to the key
 
-Edit the dashboard container in Unraid and use **Add another Path, Port,
-Variable, Label or Device** for each entry:
+Edit the dashboard container in Unraid. If the template shows the three **SSH
+RSA** fields, fill them in as shown below. Use **Advanced View** if you need to
+change the ONT SSH address, port, or username.
 
-| Type | Unraid fields |
+| Unraid field | Value |
+| --- | --- |
+| **SSH RSA Private Key File** | `/mnt/user/appdata/x-onu-dashboard-ssh/id_rsa` on Unraid. The template mounts it read-only. |
+| **SSH RSA Key Container Path** | `/run/secrets/ont_id_rsa` |
+| **SSH RSA Key Passphrase** | The key passphrase from step 2. Docker administrators can inspect this variable. |
+
+Leave **Enable Advanced SSH Telemetry** set to `true`, clear **SSH Password**,
+and apply the settings. Open **Advanced** and confirm that the telemetry
+timestamp advances.
+
+### If your saved Unraid template has no RSA fields
+
+Image updates keep your saved container settings. You can add these fields
+once in **Edit** using **Add another Path, Port, Variable, Label or Device**:
+
+| Type | Unraid settings |
 | --- | --- |
 | Path | **Host Path** `/mnt/user/appdata/x-onu-dashboard-ssh/id_rsa`, **Container Path** `/run/secrets/ont_id_rsa`, **Access Mode** **Read Only** |
 | Variable | **Key** `SSH_KEY_FILE`, **Value** `/run/secrets/ont_id_rsa` |
-| Variable | **Key** `SSH_KEY_PASSPHRASE`, **Value** the key passphrase from step 2. Docker administrators can inspect this variable. |
-
-Leave **Advanced SSH Telemetry** enabled, clear **SSH Password**, and apply the
-settings. Open **Advanced** and confirm that the telemetry timestamp advances.
-The key path inside the container goes in `SSH_KEY_FILE`. The host path goes
-in the Path mapping.
+| Variable | **Key** `SSH_KEY_PASSPHRASE`, **Value** the key passphrase from step 2 |
 
 If **Advanced** fails, check the key paths, file permissions, and passphrase in
 the container settings. To restore password authentication, clear or remove

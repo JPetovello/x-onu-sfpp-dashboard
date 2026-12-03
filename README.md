@@ -459,13 +459,16 @@ To enable RSA key authentication in v3.10.0 or later, first authorize the
 public key on the ONT for `SSH_USER`. Then edit the dashboard container in
 Unraid:
 
-1. Add a **Path** mapping. Set the host path to the dedicated ONT private key
-   file and the container path to `/run/secrets/ont_id_rsa`. Set the access mode
-   to **Read Only**. The dashboard's UID 99 needs read access to the file.
-2. Add a **Variable** with key `SSH_KEY_FILE` and value
-   `/run/secrets/ont_id_rsa`. For an encrypted key, add `SSH_KEY_PASSPHRASE`.
-3. Enable **Advanced SSH Telemetry**, clear **SSH Password**, and apply the
-   settings. Open **Advanced** and confirm SSH telemetry is updating.
+1. Fill in **SSH RSA Private Key File** with the file's path on Unraid. It
+   must be readable by UID 99. Enter `/run/secrets/ont_id_rsa` in **SSH RSA
+   Key Container Path**. If the key is encrypted, fill in **SSH RSA Key
+   Passphrase**.
+2. Set **Enable Advanced SSH Telemetry** to `true`, clear **SSH Password**,
+   and apply the settings. Open **Advanced** and confirm SSH telemetry is
+   updating.
+
+If the fields are missing on an existing container, see [how to add them to
+your saved template](docs/ont-rsa-setup.md#if-your-saved-unraid-template-has-no-rsa-fields).
 
 Alert configuration and notification provider settings are managed from within the dashboard.
 
