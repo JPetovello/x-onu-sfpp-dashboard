@@ -1,6 +1,13 @@
 FROM python:3.13-alpine@sha256:1a63a53928ce53d2b0baf08092a703f4840ac5dfbd61fd48802dbf48e08c801e
 
-RUN apk add --no-cache 'zlib=1.4-r0'
+RUN apk add --no-cache \
+    'busybox=1.37.0-r32' \
+    'libcrypto3=3.5.10-r0' \
+    'libssl3=3.5.10-r0' \
+    'musl=1.2.6-r3' \
+    'musl-utils=1.2.6-r3' \
+    'ssl_client=1.37.0-r32' \
+    'zlib=1.4-r0'
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
