@@ -143,6 +143,28 @@ class BrowserAuthIntegrationTests(unittest.TestCase):
         self.assertIn(b"/static/trusted_browsers.js", response.data)
         self.assertIn(b"Trusted Browsers", response.data)
 
+    def test_trusted_browsers_version_footer(self):
+        from app import browser_auth_template_context
+
+        self.app.context_processor(browser_auth_template_context)
+
+        with patch.dict("os.environ", {"DASHBOARD_VERSION": "v0.0.0-test"}), \
+                patch("app.DASHBOARD_AUTH_MODE", "browser"):
+            expected = "Dashboard · v0.0.0-test · ©".encode()
+
+            response = self.request("GET", "/trusted-browsers")
+            self.assertEqual(response.status_code, 302)
+
+            response = self.request("GET", "/login")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn(b"v0.0.0-test", response.data)
+
+            self.assertEqual(self.login().status_code, 200)
+            response = self.request("GET", "/trusted-browsers")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(expected, response.data)
+
+
     def test_non_ascii_credentials_are_compared_exactly(self):
         with patch.multiple(self.auth, username="André", password="café-🔒"):
             self.assertEqual(self.login(username="Andre", password="café-🔒").status_code, 401)
