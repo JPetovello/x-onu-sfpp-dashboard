@@ -50,3 +50,8 @@ Follow [Upgrade and Rollback](docs/upgrading.md#before-you-update). Keep the
 current `/data` mapping, network, port, and authentication settings while
 updating the image. Switch to RSA separately if you want to change how the
 dashboard authenticates to the ONT.
+
+For v3.10.4 and later, confirm the installed dashboard version
+in the footer after updating. See the
+[maintenance release notes](docs/v3.10.1-v3.10.4-release-notes.md)
+for recent changes.

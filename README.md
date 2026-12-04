@@ -406,6 +406,14 @@ For optional RSA authentication for ONT telemetry, see the
 
 ## Web Interface
 
+All seven interface pages include the dashboard favicon.
+Since v3.10.4, all six non-login pages display the installed
+dashboard version in their footer. Trusted Browsers is
+available when browser authentication is enabled.
+
+See the [v3.10.1–v3.10.4 Maintenance Release Notes](docs/v3.10.1-v3.10.4-release-notes.md).
+
+
 The dashboard provides five coordinated pages:
 
 - **Dashboard** — operational health, optical telemetry,

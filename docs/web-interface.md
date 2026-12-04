@@ -11,6 +11,16 @@ The dashboard provides five primary telemetry and administration pages:
 The interface uses self-hosted HTML, CSS, and JavaScript. Historical charts retain their time-range controls, including the 60-minute view. Dense history keeps the highest and lowest readings for each chart metric within time buckets so brief changes remain visible.
 
 
+## Browser Icon and Installed Version
+
+All seven interface pages include the dashboard favicon.
+The five primary pages and Trusted Browsers display the
+installed dashboard version in their footer as of v3.10.4.
+The login page does not display the installed version.
+
+The version is supplied automatically by the Docker build.
+
+
 ## Optional Browser Authentication
 
 When `DASHBOARD_AUTH_MODE=browser`, visits without a valid session are

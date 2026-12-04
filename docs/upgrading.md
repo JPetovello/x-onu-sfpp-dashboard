@@ -41,6 +41,17 @@ HTTP Basic authentication is supported on the local network, but passwords are t
 
 Do not expose the dashboard directly to the public Internet.
 
+## v3.10.1–v3.10.4 — Maintenance Releases
+
+Preserve existing container settings and persistent data.
+After updating, verify the installed version in the dashboard
+footer and confirm normal telemetry collection. Browser
+sessions may require a new sign-in when upgrading from versions
+predating credential-change revocation.
+
+See the [Maintenance Release Notes](v3.10.1-v3.10.4-release-notes.md).
+
+
 ## v3.10.0 — RSA authentication for ONT telemetry
 
 Existing password-based ONT SSH configurations continue to work as configured.

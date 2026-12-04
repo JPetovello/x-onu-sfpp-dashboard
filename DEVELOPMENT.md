@@ -692,6 +692,19 @@ Adjust ONT, TLS, authentication, and SSH environment variables as required for t
 
 Do not reuse a production `/data` directory for development testing.
 
+## Build-time Version and CI Runtime
+
+The Docker build receives DASHBOARD_VERSION from Docker
+metadata. Local builds without this argument default to
+development. The version is displayed in all six non-login
+page footers as of v3.10.4.
+
+All six GitHub Actions dependencies use the Node.js 24
+runtime and remain pinned to full commit hashes. Preserve
+existing security checks and workflow permissions when
+updating action dependencies.
+
+
 ## Publishing a release
 
 1. Review the installation, upgrade, and release documentation with the source.
