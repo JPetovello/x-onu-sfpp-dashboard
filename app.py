@@ -149,6 +149,9 @@ if browser_auth is not None:
 @app.context_processor
 def browser_auth_template_context():
     return {
+        "dashboard_version": os.environ.get(
+            "DASHBOARD_VERSION", "development"
+        ),
         "browser_auth_enabled":
             DASHBOARD_AUTH_MODE == "browser"
     }
